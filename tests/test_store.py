@@ -1,5 +1,12 @@
 from docchat.chunking import Chunk
-from docchat.store import add_chunks, add_document, get_collection, search
+from docchat.store import (
+    add_chunks,
+    add_document,
+    delete_document,
+    get_collection,
+    list_documents,
+    search,
+)
 
 def _toy(tmp_path):
     col = get_collection(tmp_path)
@@ -66,3 +73,33 @@ def test_other_files_are_untouched_by_replacement(tmp_path):
     add_document(col, "b.txt", b"b1", _doc("b.txt", "from b"))
     add_document(col, "a.txt", b"a2", _doc("a.txt", "from a again"))
     assert sorted(col.get()["documents"]) == ["from a again", "from b"]
+
+
+def _two_files(tmp_path):
+    col = get_collection(tmp_path)
+    add_document(col, "a.txt", b"a", _doc("a.txt", "a one", "a two"))
+    add_document(col, "b.txt", b"b", _doc("b.txt", "b one"))
+    return col
+
+def test_list_documents_counts_chunks_per_file(tmp_path):
+    assert list_documents(_two_files(tmp_path)) == [("a.txt", 2), ("b.txt", 1)]
+
+def test_list_documents_on_empty_store(tmp_path):
+    assert list_documents(get_collection(tmp_path)) == []
+
+def test_delete_document_removes_only_that_file(tmp_path):
+    col = _two_files(tmp_path)
+    delete_document(col, "a.txt")
+    assert list_documents(col) == [("b.txt", 1)]
+    assert col.count() == 1
+
+def test_delete_unknown_document_does_not_crash(tmp_path):
+    col = _two_files(tmp_path)
+    delete_document(col, "nope.txt")
+    assert list_documents(col) == [("a.txt", 2), ("b.txt", 1)]
+
+def test_deleted_file_can_be_added_again(tmp_path):
+    col = _two_files(tmp_path)
+    delete_document(col, "a.txt")
+    assert add_document(col, "a.txt", b"a", _doc("a.txt", "a one", "a two")) == "added"
+    assert list_documents(col) == [("a.txt", 2), ("b.txt", 1)]

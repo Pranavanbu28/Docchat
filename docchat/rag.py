@@ -3,7 +3,7 @@ from docchat.store import search
 
 MODEL = "llama3.2:3b"
 NO_ANSWER = "I couldn't find that in the uploaded documents."
-# Chroma's default metric is squared L2. On our data, relevant questions had a
+# Chroma's default metric is squared L2. relevant questions had a
 # best distance of 0.38-1.11 and off-topic ones 1.82-2.08.
 MAX_DISTANCE = 1.5
 

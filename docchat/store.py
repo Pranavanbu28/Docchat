@@ -1,4 +1,5 @@
 import hashlib
+from collections import Counter
 
 import chromadb
 from docchat.chunking import Chunk
@@ -7,8 +8,12 @@ def get_collection(db_path):
     client = chromadb.PersistentClient(path=str(db_path))
     return client.get_or_create_collection("docs")
 
+# Bump this when loading or chunking changes. It is mixed into the file hash,
+# so documents stored by an older pipeline are rebuilt instead of "skipped".
+INGEST_VERSION = b"v2-section-headers"
+
 def file_hash(data):
-    return hashlib.sha256(data).hexdigest()
+    return hashlib.sha256(INGEST_VERSION + b"\0" + data).hexdigest()
 
 def add_chunks(collection, chunks, digest=""):
     if not chunks:
@@ -34,6 +39,14 @@ def add_document(collection, name, data, chunks):
     collection.delete(where={"source": name})
     add_chunks(collection, chunks, digest)
     return "replaced"
+
+def list_documents(collection):
+    """Return [(file name, chunk count)], sorted by name."""
+    metadatas = collection.get(include=["metadatas"])["metadatas"]
+    return sorted(Counter(m["source"] for m in metadatas).items())
+
+def delete_document(collection, name):
+    collection.delete(where={"source": name})
 
 def search(collection, query, k=4):
     r = collection.query(

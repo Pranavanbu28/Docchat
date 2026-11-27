@@ -1,17 +1,24 @@
-def chunk_text(text, size=400, overlap=100):
+from dataclasses import dataclass
+
+
+def chunk_spans(text, size=400, overlap=100):
+    """Return [(start offset, chunk text)] for overlapping windows over text."""
     if overlap >= size:
         raise ValueError("overlap must be smaller than size")
-    chunks = []
+    spans = []
     step = size - overlap
     start = 0
     while start < len(text):
-        chunks.append(text[start:start + size])
+        spans.append((start, text[start:start + size]))
         if start + size >= len(text):
             break
         start += step
-    return chunks
+    return spans
 
-from dataclasses import dataclass
+
+def chunk_text(text, size=400, overlap=100):
+    return [piece for _, piece in chunk_spans(text, size, overlap)]
+
 
 @dataclass
 class Chunk:
@@ -20,11 +27,28 @@ class Chunk:
     page: int
     distance: float | None = None
 
+
 def chunk_pages(pages):
+    """Chunk every page, prefixing each chunk with its document and section path.
+
+    The prefix is part of the stored (and embedded) text, so a chunk deep inside
+    "Task 1 > Setup" still contains the words "Task 1" for search to match.
+    """
     chunks = []
+    stacks = {}  # source -> [(level, title)], carried over from page to page
     for page in pages:
-        for text in chunk_text(page.text):
-            if not text.strip():
+        stack = stacks.setdefault(page.source, [])
+        headings = sorted(page.headings)
+        next_heading = 0
+        for start, piece in chunk_spans(page.text):
+            while next_heading < len(headings) and headings[next_heading][0] <= start:
+                _, level, title = headings[next_heading]
+                while stack and stack[-1][0] >= level:
+                    stack.pop()
+                stack.append((level, title))
+                next_heading += 1
+            if not piece.strip():
                 continue
-            chunks.append(Chunk(text=text, source=page.source, page=page.page))
+            path = " › ".join([page.source] + [title for _, title in stack])
+            chunks.append(Chunk(text=f"[{path}]\n{piece}", source=page.source, page=page.page))
     return chunks
