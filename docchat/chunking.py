@@ -26,6 +26,7 @@ class Chunk:
     source: str
     page: int
     distance: float | None = None
+    section: str = ""  # full heading path without the file name, e.g. "Task 1 › Setup"
 
 
 def chunk_pages(pages):
@@ -33,6 +34,9 @@ def chunk_pages(pages):
 
     The prefix is part of the stored (and embedded) text, so a chunk deep inside
     "Task 1 > Setup" still contains the words "Task 1" for search to match.
+    Only the two innermost headings go into the prefix: a document title repeated
+    in every chunk would make all chunks look alike. The full path is kept in
+    `Chunk.section`, which is what section expansion uses.
     """
     chunks = []
     stacks = {}  # source -> [(level, title)], carried over from page to page
@@ -49,6 +53,14 @@ def chunk_pages(pages):
                 next_heading += 1
             if not piece.strip():
                 continue
-            path = " › ".join([page.source] + [title for _, title in stack])
-            chunks.append(Chunk(text=f"[{path}]\n{piece}", source=page.source, page=page.page))
+            titles = [title for _, title in stack]
+            path = " › ".join([page.source] + titles[-2:])
+            chunks.append(
+                Chunk(
+                    text=f"[{path}]\n{piece}",
+                    source=page.source,
+                    page=page.page,
+                    section=" › ".join(titles),
+                )
+            )
     return chunks

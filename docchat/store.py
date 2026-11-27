@@ -10,7 +10,7 @@ def get_collection(db_path):
 
 # Bump this when loading or chunking changes. It is mixed into the file hash,
 # so documents stored by an older pipeline are rebuilt instead of "skipped".
-INGEST_VERSION = b"v2-section-headers"
+INGEST_VERSION = b"v3-sections"
 
 def file_hash(data):
     return hashlib.sha256(INGEST_VERSION + b"\0" + data).hexdigest()
@@ -23,7 +23,14 @@ def add_chunks(collection, chunks, digest=""):
         ids=[f"{c.source}-{prefix}-p{c.page}-c{i}" for i, c in enumerate(chunks)],
         documents=[c.text for c in chunks],
         metadatas=[
-            {"source": c.source, "page": c.page, "file_hash": digest} for c in chunks
+            {
+                "source": c.source,
+                "page": c.page,
+                "file_hash": digest,
+                "section": c.section,
+                "order": i,  # position in the document, to read a section in order
+            }
+            for i, c in enumerate(chunks)
         ],
     )
 
@@ -55,6 +62,31 @@ def search(collection, query, k=4):
         include=["documents", "metadatas", "distances"],
     )
     return [
-        Chunk(text=doc, source=meta["source"], page=meta["page"], distance=dist)
+        Chunk(
+            text=doc,
+            source=meta["source"],
+            page=meta["page"],
+            distance=dist,
+            section=meta.get("section", ""),
+        )
         for doc, meta, dist in zip(r["documents"][0], r["metadatas"][0], r["distances"][0])
+    ]
+
+def list_sections(collection):
+    """Return the sorted distinct [(source, section path)] in the store."""
+    metadatas = collection.get(include=["metadatas"])["metadatas"]
+    return sorted({(m["source"], m["section"]) for m in metadatas if m.get("section")})
+
+def section_chunks(collection, source, section):
+    """All chunks of a section (and its subsections), in document order."""
+    r = collection.get(where={"source": source}, include=["documents", "metadatas"])
+    rows = [
+        (m.get("order", 0), doc, m)
+        for doc, m in zip(r["documents"], r["metadatas"])
+        if m.get("section") == section or m.get("section", "").startswith(section + " › ")
+    ]
+    rows.sort(key=lambda row: row[0])
+    return [
+        Chunk(text=doc, source=m["source"], page=m["page"], section=m["section"])
+        for _, doc, m in rows
     ]
